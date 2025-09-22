@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Logitech B100 Mouse (WebGL)</title>
+  <style>
+    body { margin: 0; background: #fbfbfb; }
+    canvas { display: block; margin: auto; width: 100vw; height: 100vh; }
+  </style>
+</head>
+<body>
+  <div style="display: flex; flex-direction: row; align-items: flex-start; justify-content: center; width: 100vw;">
+    <canvas id="gl-canvas" width="800" height="600"></canvas>
+    <div style="width:350px; min-width:200px; margin-left:32px; text-align:center;">
+      <h3>Reference Image</h3>
+      <img src="top.jpg" alt="Mouse Top" style="max-width:100%; border-radius:8px; box-shadow:0 2px 8px #aaa;">
+      <img src="bottom.jpg" alt="Mouse Bottom" style="max-width:100%; border-radius:8px; box-shadow:0 2px 8px #aaa;">
+      <img src="zoomed_out.jpg" alt="Mouse Zoomed Out" style="max-width:100%; border-radius:8px; box-shadow:0 2px 8px #aaa;">
+    </div>
+  </div>
+  <div style="text-align:center; margin:10px;">
+  <label for="scaleSlider">Scale:</label>
+  <input type="range" id="scaleSlider" min="0.5" max="2.0" step="0.01" value="1.0" style="width:200px;" oninput="setScale(parseFloat(this.value))">
+  <span id="scaleValue">1.00</span>
+  <br><br>
+  <label for="translateX">Translate X:</label>
+  <input type="range" id="translateX" min="-1.0" max="1.0" step="0.01" value="0" style="width:150px;">
+  <span id="translateXValue">0.00</span>
+  <label for="translateY">Translate Y:</label>
+  <input type="range" id="translateY" min="-1.0" max="1.0" step="0.01" value="0" style="width:150px;">
+  <span id="translateYValue">0.00</span>
+  <label for="translateZ">Translate Z:</label>
+  <input type="range" id="translateZ" min="-1.0" max="1.0" step="0.01" value="0" style="width:150px;">
+  <span id="translateZValue">0.00</span>
+  <br><br>
+  <!--<button onclick="toggleReflect('x')">Reflect X</button> Does not do anything because symmetric-->
+  <button onclick="toggleReflect('y')">Reflect Y</button>
+  <button onclick="toggleReflect('z')">Reflect Z</button>
+  <script>
+    // Update scale value display
+    const scaleSlider = document.getElementById('scaleSlider');
+    const scaleValue = document.getElementById('scaleValue');
+    scaleSlider.addEventListener('input', function() {
+      scaleValue.textContent = parseFloat(scaleSlider.value).toFixed(2);
+    });
+
+    // Translation sliders
+    const translateX = document.getElementById('translateX');
+    const translateY = document.getElementById('translateY');
+    const translateZ = document.getElementById('translateZ');
+    const translateXValue = document.getElementById('translateXValue');
+    const translateYValue = document.getElementById('translateYValue');
+    const translateZValue = document.getElementById('translateZValue');
+
+    function updateTranslation() {
+      translateXValue.textContent = parseFloat(translateX.value).toFixed(2);
+      translateYValue.textContent = parseFloat(translateY.value).toFixed(2);
+      translateZValue.textContent = parseFloat(translateZ.value).toFixed(2);
+      setTranslate(parseFloat(translateX.value), parseFloat(translateY.value), parseFloat(translateZ.value));
+    }
+    translateX.addEventListener('input', updateTranslation);
+    translateY.addEventListener('input', updateTranslation);
+    translateZ.addEventListener('input', updateTranslation);
+    // Initialize translation
+    updateTranslation();
+  </script>
+  </div>
+
+  <!-- Vertex Shader -->
+  <script id="vertex-shader" type="x-shader/x-vertex">
+  attribute vec4 vPosition;
+  attribute vec4 vColor;
+  varying vec4 fColor;
+  uniform mat4 modelViewMatrix;
+  uniform mat4 projectionMatrix;
+
+  void main() {
+    gl_Position = projectionMatrix * modelViewMatrix * vPosition;
+    fColor = vColor;
+    gl_PointSize = 2.0;
+  }
+  </script>
+
+  <!-- Fragment Shader -->
+  <script id="fragment-shader" type="x-shader/x-fragment">
+  precision mediump float;
+  varying vec4 fColor;
+  void main() {
+    gl_FragColor = fColor;
+  }
+  </script>
+
+  <script src="MVnew.js"></script>
+  <script src="initShaders.js"></script>
+  <script src="mouse.js"></script>
+</body>
+</html>
