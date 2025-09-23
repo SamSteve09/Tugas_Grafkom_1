@@ -21,6 +21,7 @@ let program;
 let points = [];
 let indices = [];
 let colors = [];
+let normals = [];
 
 let rotX = 0;
 let rotY = 0;
@@ -48,18 +49,19 @@ function setTranslate(x, y, z) {
     translateVec = [x, y, z - 2.5]; // always keep -2.5 offset for camera
 }
 
-// ===== Generate half ellipsoid (mouse body) =====
-function generateMouseBody(latBands = 30, longBands = 30) {
+// Mouse body geometry
+function generateMouseBody(latBands = 60, longBands = 60) {
     const radiusX = 0.5;  // width
     const radiusY = 0.8;  // length
     const radiusZ = 0.4;  // height
 
+    // Ellipsoid body
     for (let lat = 0; lat <= latBands; lat++) {
         const theta = (lat * Math.PI) / latBands / 2; // half sphere only
         const sinTheta = Math.sin(theta);
         const cosTheta = Math.cos(theta);
 
-        let color = vec4(0.0, 0.0, 0.0, 1.0); // black
+        let color = vec4(0.1, 0.1, 0.1, 1.0); // black
 
         for (let lon = 0; lon <= longBands; lon++) {
             const phi = (lon * 2 * Math.PI) / longBands;
@@ -70,48 +72,134 @@ function generateMouseBody(latBands = 30, longBands = 30) {
             const y = radiusY * sinPhi * sinTheta;
             const z = radiusZ * cosTheta;
 
-            points.push(vec4(x, y, z, 1.0));
+            let shrink = 0.985;
+
+            let rRatio = Math.sqrt(
+                (x * x) / (radiusX * radiusX) +
+                (y * y) / (radiusY * radiusY)
+            );
+
+            // grey lining
+            if (rRatio > 0.95 && rRatio < 0.99) {
+                color = vec4(0.3, 0.3, 0.3, 1.0); 
+                shrink = 0.98;
+            }
+
+            // shrink for depth effect
+            const px = x * shrink;
+            const py = y * shrink;
+            const pz = z * shrink;
+
+            points.push(vec4(px, py, pz, 1.0));
             colors.push(color);
+
+            // normal
+            const nx = (cosPhi * sinTheta) / radiusX;
+            const ny = (sinPhi * sinTheta) / radiusY;
+            const nz = cosTheta / radiusZ;
+            const normal = normalize(vec3(nx, ny, nz));
+            normals.push(vec4(normal[0], normal[1], normal[2], 0.0));
         }
     }
 
-    // Mouse wheel: small ellipsoid above the body
-    const wheelRadiusX = 0.03; // width of wheel
-    const wheelRadiusZ = 0.02; // depth of wheel
-    const wheelRadiusY = 0.10; // height of wheel
+    // Torus for scroll wheel
     const wheelCenterX = 0.0;
-    const wheelCenterY = radiusY * 0.8; // top of mouse
-    const wheelCenterZ = radiusZ * 0.6; // slightly above the mouse body
-    const wheelBands = 16;
-    const wheelSegments = 24;
-    let wheelStartIdx = points.length;
-    for (let lat = 0; lat <= wheelBands; lat++) {
-        const theta = (lat * Math.PI) / wheelBands;
-        const sinTheta = Math.sin(theta);
-        const cosTheta = Math.cos(theta);
-        for (let lon = 0; lon <= wheelSegments; lon++) {
-            const phi = (lon * 2 * Math.PI) / wheelSegments;
-            const sinPhi = Math.sin(phi);
-            const cosPhi = Math.cos(phi);
-            // Wheel is centered at top of mouse, flat, no rotation
-            let x = wheelRadiusX * cosPhi * sinTheta;
-            let y = wheelRadiusY * cosTheta;
-            let z = wheelRadiusZ * sinPhi * sinTheta;
-            x = wheelCenterX + x;
-            y = wheelCenterY + y;
-            z = wheelCenterZ + z;
+    const wheelCenterY = radiusY * 0.55; // top of mouse
+    const wheelCenterZ = radiusZ * 0.70; // slightly above the mouse body
+    const R = 0.06;  // distance to torus center
+    const r = 0.02;  // torus tube thickness
+    const wheelSegments = 32;
+    const wheelRings = 16;
+    const wheelStartIdx = points.length;
+
+    for (let i = 0; i <= wheelSegments; i++) {
+        const u = (i / wheelSegments) * 2 * Math.PI;
+        for (let j = 0; j <= wheelRings; j++) {
+            const v = (j / wheelRings) * 2 * Math.PI;
+
+            let y = (R + r * Math.cos(v)) * Math.cos(u);
+            let z = (R + r * Math.cos(v)) * Math.sin(u);
+            let x = r * Math.sin(v);
+
+            x += wheelCenterX;
+            y += wheelCenterY;
+            z += wheelCenterZ;
+
             points.push(vec4(x, y, z, 1.0));
-            colors.push(vec4(0.3, 0.3, 0.3, 1.0)); // gray wheel
+            colors.push(vec4(0.3, 0.3, 0.3, 1.0)); // grey
+
+            // Torus normal
+            let ny = Math.cos(v) * Math.cos(u);
+            let nz = Math.cos(v) * Math.sin(u);
+            let nx = Math.sin(v);
+            let normal = normalize(vec3(nx, ny, nz));
+            normals.push(vec4(normal[0], normal[1], normal[2], 0.0));
         }
     }
 
-    // Wheel indices
-    for (let lat = 0; lat < wheelBands; lat++) {
-        for (let lon = 0; lon < wheelSegments; lon++) {
-            let first = wheelStartIdx + lat * (wheelSegments + 1) + lon;
-            let second = first + wheelSegments + 1;
+    // Torus buffer index
+    for (let i = 0; i < wheelSegments; i++) {
+        for (let j = 0; j < wheelRings; j++) {
+            let first = wheelStartIdx + i * (wheelRings + 1) + j;
+            let second = first + wheelRings + 1;
+
             indices.push(first, second, first + 1);
             indices.push(second, second + 1, first + 1);
+        }
+    }
+
+    // Bottom bevel (transition between ellipsoid and disk)
+    const bottomShrinkOuter = 0.985;
+    const bottomShrinkInner = 0.95;
+    const zOuter = 0.0;            
+    const zInner = -0.02;
+    const bevelSegments = 60;
+    const bevelStartIdx = points.length;
+
+    for (let i = 0; i <= bevelSegments; i++) {
+        const angle = (i / bevelSegments) * 2 * Math.PI;
+
+        const xOuter = radiusX * bottomShrinkOuter * Math.cos(angle);
+        const yOuter = radiusY * bottomShrinkOuter * Math.sin(angle);
+
+        const xInner = radiusX * bottomShrinkInner * Math.cos(angle);
+        const yInner = radiusY * bottomShrinkInner * Math.sin(angle);
+
+        // outer ring (body edge)
+        points.push(vec4(xOuter, yOuter, zOuter, 1.0));
+        colors.push(vec4(0.1, 0.1, 0.1, 1.0));
+        normals.push(vec4(0.0, 0.0, -1.0, 0.0));
+
+        // inner ring (closer to bottom disk)
+        points.push(vec4(xInner, yInner, zInner, 1.0));
+        colors.push(vec4(0.1, 0.1, 0.1, 1.0));
+        normals.push(vec4(0.0, 0.0, -1.0, 0.0));
+
+        // quad strip
+        if (i > 0) {
+            let base = bevelStartIdx + (i - 1) * 2;
+            indices.push(base, base + 1, base + 2);
+            indices.push(base + 1, base + 3, base + 2);
+        }
+    }
+
+    // Bottom disk
+    const bottomCenter = points.length;
+    points.push(vec4(0.0, 0.0, zInner, 1.0));
+    colors.push(vec4(0.1, 0.1, 0.1, 1.0));
+    normals.push(vec4(0.0, 0.0, -1.0, 0.0));
+
+    for (let i = 0; i <= bevelSegments; i++) {
+        const angle = (i / bevelSegments) * 2 * Math.PI;
+        const x = radiusX * bottomShrinkInner * Math.cos(angle);
+        const y = radiusY * bottomShrinkInner * Math.sin(angle);
+
+        points.push(vec4(x, y, zInner, 1.0));
+        colors.push(vec4(0.1, 0.1, 0.1, 1.0));
+        normals.push(vec4(0.0, 0.0, -1.0, 0.0));
+
+        if (i > 0) {
+            indices.push(bottomCenter, bottomCenter + i, bottomCenter + i + 1);
         }
     }
 
@@ -154,6 +242,14 @@ function init() {
     program = initShaders(gl, "vertex-shader", "fragment-shader");
     gl.useProgram(program);
 
+    // Lighting setup
+    let lightPos = vec3(1.0, 1.0, 1.0);
+    gl.uniform3fv(gl.getUniformLocation(program, "lightPosition"), flatten(lightPos));
+    gl.uniform3fv(gl.getUniformLocation(program, "ambientProduct"), flatten(vec3(0.2, 0.2, 0.2)));
+    gl.uniform3fv(gl.getUniformLocation(program, "diffuseProduct"), flatten(vec3(0.7, 0.7, 0.7)));
+    gl.uniform3fv(gl.getUniformLocation(program, "specularProduct"), flatten(vec3(1.0, 1.0, 1.0)));
+    gl.uniform1f(gl.getUniformLocation(program, "shininess"), 50.0);
+
     // Position buffer
     let vBuffer = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, vBuffer);
@@ -176,6 +272,15 @@ function init() {
     let iBuffer = gl.createBuffer();
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, iBuffer);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(indices), gl.STATIC_DRAW);
+
+    // Normal buffer
+    let nBuffer = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, nBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, flatten(normals), gl.STATIC_DRAW);
+
+    let vNormal = gl.getAttribLocation(program, "vNormal");
+    gl.vertexAttribPointer(vNormal, 4, gl.FLOAT, false, 0, 0);
+    gl.enableVertexAttribArray(vNormal);
 
     // Mouse drag event listeners for rotation
     canvas.addEventListener('mousedown', function(e) {
